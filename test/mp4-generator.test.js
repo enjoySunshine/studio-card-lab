@@ -325,6 +325,102 @@ QUnit.test('generates a video moov', function(assert) {
   validateMvex(boxes[0].boxes[2]);
 });
 
+QUnit.test('generates a video moov with a colr box', function(assert) {
+  var
+    boxes,
+    avc1,
+    data = mp4.generator.moov([{
+      id: 7,
+      duration: 100,
+      width: 600,
+      height: 300,
+      type: 'video',
+      profileIdc: 3,
+      levelIdc: 5,
+      profileCompatibility: 7,
+      sarRatio: [1, 1],
+      videoFullRangeFlag: 1,
+      colourPrimaries: 1,
+      transferCharacteristics: 1,
+      matrixCoefficients: 1,
+      sps: [new Uint8Array([0, 1, 2]), new Uint8Array([3, 4, 5])],
+      pps: [new Uint8Array([6, 7, 8])]
+    }]);
+
+  assert.ok(data, 'box is not null');
+  boxes = tools.inspect(data);
+  avc1 = boxes[0].boxes[1].boxes[1].boxes[2].boxes[2].boxes[0].sampleDescriptions[0];
+
+  assert.deepEqual(avc1.config[avc1.config.length - 1], {
+    type: 'colr',
+    size: 19,
+    colourType: 'nclx',
+    colourPrimaries: 1,
+    transferCharacteristics: 1,
+    matrixCoefficients: 1,
+    fullRangeFlag: 1
+  }, 'wrote the colour information into the video sample entry');
+});
+
+QUnit.test('generates a video moov with only a full range flag', function(assert) {
+  var
+    boxes,
+    avc1,
+    data = mp4.generator.moov([{
+      id: 7,
+      duration: 100,
+      width: 600,
+      height: 300,
+      type: 'video',
+      profileIdc: 3,
+      levelIdc: 5,
+      profileCompatibility: 7,
+      sarRatio: [2, 1],
+      videoFullRangeFlag: 1,
+      sps: [new Uint8Array([0, 1, 2]), new Uint8Array([3, 4, 5])],
+      pps: [new Uint8Array([6, 7, 8])]
+    }]);
+
+  assert.ok(data, 'box is not null');
+  boxes = tools.inspect(data);
+  avc1 = boxes[0].boxes[1].boxes[1].boxes[2].boxes[2].boxes[0].sampleDescriptions[0];
+
+  assert.equal(avc1.width, 600, 'wrote the sample width, not the display width');
+  assert.deepEqual(avc1.config[avc1.config.length - 1], {
+    type: 'colr',
+    size: 13,
+    colourType: 'nclx',
+    fullRangeFlag: 1
+  }, 'wrote the full range flag without a colour description');
+});
+
+QUnit.test('generates a video moov without a colr box when no colour information is signalled', function(assert) {
+  var
+    boxes,
+    avc1,
+    data = mp4.generator.moov([{
+      id: 7,
+      duration: 100,
+      width: 600,
+      height: 300,
+      type: 'video',
+      profileIdc: 3,
+      levelIdc: 5,
+      profileCompatibility: 7,
+      sarRatio: [1, 1],
+      sps: [new Uint8Array([0, 1, 2]), new Uint8Array([3, 4, 5])],
+      pps: [new Uint8Array([6, 7, 8])]
+    }]);
+
+  assert.ok(data, 'box is not null');
+  boxes = tools.inspect(data);
+  avc1 = boxes[0].boxes[1].boxes[1].boxes[2].boxes[2].boxes[0].sampleDescriptions[0];
+
+  avc1.config.forEach(function(config) {
+    assert.notEqual(config.type, 'colr', 'did not write a colr box');
+  });
+});
+
 QUnit.test('generates an audio moov', function(assert) {
   var
     data = mp4.generator.moov([{

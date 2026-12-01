@@ -1016,6 +1016,143 @@ QUnit.test('Properly parses seq_parameter_set nal unit without VUI', function(as
   assert.deepEqual(data.config, expectedConfig, 'parsed the sps');
 });
 
+QUnit.test('Properly parses seq_parameter_set nal unit with colour information', function(assert) {
+  var
+    data,
+    expectedConfig = {
+      profileIdc: 66,
+      levelIdc: 30,
+      profileCompatibility: 192,
+      width: 320,
+      height: 240,
+      sarRatio: [1, 1],
+      videoFullRangeFlag: 1,
+      colourPrimaries: 1,
+      transferCharacteristics: 1,
+      matrixCoefficients: 1
+    };
+
+  h264Stream.on('data', function(event) {
+    data = event;
+  });
+
+  h264Stream.push({
+    type: 'video',
+    data: new Uint8Array([
+      0x00, 0x00, 0x00, 0x01,
+      0x67, 0x42, 0xc0, 0x1e,
+      0xf4, 0x0a, 0x0f, 0xd8,
+      0x0b, 0x70, 0x10, 0x10,
+      0x18, 0x00, 0x00, 0x01
+    ])
+  });
+
+  assert.ok(data, 'generated a data event');
+  assert.equal(data.nalUnitType, 'seq_parameter_set_rbsp', 'identified a sequence parameter set');
+  assert.deepEqual(data.config, expectedConfig, 'parsed the sps');
+});
+
+QUnit.test('Properly parses seq_parameter_set nal unit with cropping and colour information', function(assert) {
+  var
+    data,
+    expectedConfig = {
+      profileIdc: 100,
+      levelIdc: 40,
+      profileCompatibility: 0,
+      width: 1920,
+      height: 1080,
+      sarRatio: [1, 1],
+      videoFullRangeFlag: 0,
+      colourPrimaries: 9,
+      transferCharacteristics: 14,
+      matrixCoefficients: 9
+    };
+
+  h264Stream.on('data', function(event) {
+    data = event;
+  });
+
+  h264Stream.push({
+    type: 'video',
+    data: new Uint8Array([
+      0x00, 0x00, 0x00, 0x01,
+      0x67, 0x64, 0x00, 0x28,
+      0xac, 0xe8, 0x07, 0x80,
+      0x22, 0x7e, 0x5c, 0x05,
+      0xa8, 0x48, 0x70, 0x4c,
+      0x00, 0x00, 0x01
+    ])
+  });
+
+  assert.ok(data, 'generated a data event');
+  assert.equal(data.nalUnitType, 'seq_parameter_set_rbsp', 'identified a sequence parameter set');
+  assert.deepEqual(data.config, expectedConfig, 'parsed the sps');
+});
+
+QUnit.test('Properly parses seq_parameter_set nal unit with full range flag but no colour description', function(assert) {
+  var
+    data,
+    expectedConfig = {
+      profileIdc: 66,
+      levelIdc: 30,
+      profileCompatibility: 192,
+      width: 320,
+      height: 240,
+      sarRatio: [2, 1],
+      videoFullRangeFlag: 1
+    };
+
+  h264Stream.on('data', function(event) {
+    data = event;
+  });
+
+  h264Stream.push({
+    type: 'video',
+    data: new Uint8Array([
+      0x00, 0x00, 0x00, 0x01,
+      0x67, 0x42, 0xc0, 0x1e,
+      0xf4, 0x0a, 0x0f, 0xd8,
+      0x83, 0x68, 0x00, 0x00,
+      0x01
+    ])
+  });
+
+  assert.ok(data, 'generated a data event');
+  assert.equal(data.nalUnitType, 'seq_parameter_set_rbsp', 'identified a sequence parameter set');
+  assert.deepEqual(data.config, expectedConfig, 'parsed the sps');
+});
+
+QUnit.test('Properly parses seq_parameter_set nal unit without video signal type', function(assert) {
+  var
+    data,
+    expectedConfig = {
+      profileIdc: 66,
+      levelIdc: 30,
+      profileCompatibility: 192,
+      width: 320,
+      height: 240,
+      sarRatio: [1, 1]
+    };
+
+  h264Stream.on('data', function(event) {
+    data = event;
+  });
+
+  h264Stream.push({
+    type: 'video',
+    data: new Uint8Array([
+      0x00, 0x00, 0x00, 0x01,
+      0x67, 0x42, 0xc0, 0x1e,
+      0xf4, 0x0a, 0x0f, 0xd8,
+      0x09, 0x00, 0x00, 0x01
+    ])
+  });
+
+  assert.ok(data, 'generated a data event');
+  assert.equal(data.nalUnitType, 'seq_parameter_set_rbsp', 'identified a sequence parameter set');
+  assert.deepEqual(data.config, expectedConfig, 'parsed the sps');
+});
+
 QUnit.test('unpacks nal units from simple byte stream framing', function(assert) {
   var data;
   h264Stream.on('data', function(event) {
@@ -3857,6 +3994,126 @@ QUnit.test('generates a video init segment', function(assert) {
   assert.equal('moov', boxes[1].type, 'generated a moov box');
 });
 
+// transmuxes a video-only stream with the given SPS and returns the
+// avc1 sample entry of the generated init segment
+var videoSampleEntryForSps = function(sps) {
+  var
+    segments = [],
+    boxes,
+    avc1;
+
+  transmuxer.on('data', function(segment) {
+    segments.push(segment);
+  });
+  transmuxer.push(packetize(PAT));
+  transmuxer.push(packetize(generatePMT({
+    hasVideo: true
+  })));
+  transmuxer.push(packetize(videoPes([0x09, 0x10], true)));
+  transmuxer.push(packetize(videoPes([0x07].concat(sps), false)));
+  transmuxer.push(packetize(videoPes([0x08, 0x01], false)));
+  transmuxer.push(packetize(videoPes([0x05, 0x01], true)));
+  transmuxer.flush();
+
+  boxes = mp4.tools.inspect(segments[0].initSegment);
+  avc1 = boxes[1].boxes[1].boxes[1].boxes[2].boxes[2].boxes[0].sampleDescriptions[0];
+
+  return avc1;
+};
+
+// finds a child box of an avc1 sample entry by type
+var findAvc1Child = function(avc1, type) {
+  var i;
+
+  for (i = 0; i < avc1.config.length; i++) {
+    if (avc1.config[i].type === type) {
+      return avc1.config[i];
+    }
+  }
+  return null;
+};
+
+QUnit.test('writes a colr box to the video init segment', function(assert) {
+  var
+    avc1 = videoSampleEntryForSps([
+      0x42, 0xc0, 0x1e, 0xf4,
+      0x0a, 0x0f, 0xd8, 0x0b,
+      0x70, 0x10, 0x10, 0x18
+    ]),
+    colr = findAvc1Child(avc1, 'colr'),
+    pasp = findAvc1Child(avc1, 'pasp');
+
+  assert.equal(avc1.width, 320, 'wrote the sample width');
+  assert.equal(avc1.height, 240, 'wrote the sample height');
+  assert.deepEqual(Array.prototype.slice.call(pasp.data), [0, 0, 0, 1, 0, 0, 0, 1], 'wrote a 1:1 pixel aspect ratio');
+  assert.deepEqual(colr, {
+    type: 'colr',
+    size: 19,
+    colourType: 'nclx',
+    colourPrimaries: 1,
+    transferCharacteristics: 1,
+    matrixCoefficients: 1,
+    fullRangeFlag: 1
+  }, 'wrote the colour information alongside the sample width and pixel aspect ratio');
+});
+
+QUnit.test('writes a colr box with a zero full range flag to the video init segment', function(assert) {
+  var
+    avc1 = videoSampleEntryForSps([
+      0x64, 0x00, 0x28, 0xac,
+      0xe8, 0x07, 0x80, 0x22,
+      0x7e, 0x5c, 0x05, 0xa8,
+      0x48, 0x70, 0x4c
+    ]),
+    colr = findAvc1Child(avc1, 'colr');
+
+  assert.equal(avc1.width, 1920, 'wrote the sample width');
+  assert.equal(avc1.height, 1080, 'wrote the cropped sample height');
+  assert.deepEqual(colr, {
+    type: 'colr',
+    size: 19,
+    colourType: 'nclx',
+    colourPrimaries: 9,
+    transferCharacteristics: 14,
+    matrixCoefficients: 9,
+    fullRangeFlag: 0
+  }, 'wrote the colour information alongside the sample width');
+});
+
+QUnit.test('writes only the full range flag to the video init segment when no colour description is signalled', function(assert) {
+  var
+    avc1 = videoSampleEntryForSps([
+      0x42, 0xc0, 0x1e, 0xf4,
+      0x0a, 0x0f, 0xd8, 0x83,
+      0x68
+    ]),
+    colr = findAvc1Child(avc1, 'colr'),
+    pasp = findAvc1Child(avc1, 'pasp');
+
+  assert.equal(avc1.width, 320, 'wrote the sample width, not the display width');
+  assert.equal(avc1.height, 240, 'wrote the sample height');
+  assert.deepEqual(Array.prototype.slice.call(pasp.data), [0, 0, 0, 2, 0, 0, 0, 1], 'wrote a 2:1 pixel aspect ratio');
+  assert.deepEqual(colr, {
+    type: 'colr',
+    size: 13,
+    colourType: 'nclx',
+    fullRangeFlag: 1
+  }, 'wrote the full range flag without the colour description');
+});
+
+QUnit.test('writes no colr box to the video init segment when no colour information is signalled', function(assert) {
+  var
+    avc1 = videoSampleEntryForSps([
+      0x42, 0xc0, 0x1e, 0xf4,
+      0x0a, 0x0f, 0xd8, 0x09
+    ]),
+    colr = findAvc1Child(avc1, 'colr');
+
+  assert.equal(avc1.width, 320, 'wrote the sample width');
+  assert.equal(avc1.height, 240, 'wrote the sample height');
+  assert.equal(colr, null, 'wrote no colr box');
+});
+
 QUnit.test('transmuxer triggers video timing info event on flush', function(assert) {
   var videoSegmentTimingInfoArr = [];
 
@@ -4661,4 +4918,132 @@ QUnit.test('emits done event when no audio data is present', function(assert) {
   assert.equal(segments[0].tags.audioTags.length, 0, 'generated no audio tags');
   assert.equal(segments[0].tags.videoTags.length, 2, 'generated two video tags');
   assert.ok(done, 'emitted done event even though no audio data was given');
+});
+
+// parses the onMetaData script data tag of an FLV segment into an object
+var parseFlvMetaData = function(tag) {
+  var
+    bytes = tag.bytes,
+    view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    result = {},
+    count,
+    keyLength,
+    key,
+    type,
+    i;
+
+  // skip the 11 byte tag header, the 0x02 string marker and the
+  // 'onMetaData' string, landing on the 0x08 array marker
+  i = 11 + 1 + 2 + 10;
+  count = view.getUint32(i + 1);
+  i += 5;
+
+  while (count--) {
+    keyLength = view.getUint16(i);
+    i += 2;
+    key = String.fromCharCode.apply(null, bytes.subarray(i, i + keyLength));
+    i += keyLength;
+    type = bytes[i];
+    i++;
+    if (type === 0x00) {
+      result[key] = view.getFloat64(i);
+      i += 8;
+    } else if (type === 0x01) {
+      result[key] = !!bytes[i];
+      i++;
+    }
+  }
+  return result;
+};
+
+// pushes a video-only stream with the given SPS through an FLV
+// transmuxer and returns the parsed onMetaData tag
+var flvMetaDataForSps = function(sps) {
+  var
+    segments = [],
+    metaTags;
+
+  transmuxer.on('data', function(segment) {
+    segments.push(segment);
+  });
+  transmuxer.push(packetize(PAT));
+  transmuxer.push(packetize(generatePMT({
+    hasVideo: true
+  })));
+  transmuxer.push(packetize(videoPes([0x09, 0x10], true)));
+  transmuxer.push(packetize(videoPes([0x07].concat(sps), false)));
+  transmuxer.push(packetize(videoPes([0x08, 0x01], false)));
+  transmuxer.push(packetize(videoPes([0x05, 0x01], true)));
+  transmuxer.flush();
+
+  metaTags = segments[0].tags.videoTags.filter(function(tag) {
+    return tag.bytes[0] === 0x12;
+  });
+
+  return metaTags.length ? parseFlvMetaData(metaTags[0]) : null;
+};
+
+QUnit.test('writes colour information to the video metadata tag', function(assert) {
+  var metadata = flvMetaDataForSps([
+    0x42, 0xc0, 0x1e, 0xf4,
+    0x0a, 0x0f, 0xd8, 0x0b,
+    0x70, 0x10, 0x10, 0x18
+  ]);
+
+  assert.deepEqual(metadata, {
+    videocodecid: 7,
+    width: 320,
+    height: 240,
+    videoFullRangeFlag: 1,
+    colourPrimaries: 1,
+    transferCharacteristics: 1,
+    matrixCoefficients: 1
+  }, 'wrote the colour information alongside the dimensions');
+});
+
+QUnit.test('writes colour information with a zero full range flag to the video metadata tag', function(assert) {
+  var metadata = flvMetaDataForSps([
+    0x64, 0x00, 0x28, 0xac,
+    0xe8, 0x07, 0x80, 0x22,
+    0x7e, 0x5c, 0x05, 0xa8,
+    0x48, 0x70, 0x4c
+  ]);
+
+  assert.deepEqual(metadata, {
+    videocodecid: 7,
+    width: 1920,
+    height: 1080,
+    videoFullRangeFlag: 0,
+    colourPrimaries: 9,
+    transferCharacteristics: 14,
+    matrixCoefficients: 9
+  }, 'wrote the colour information alongside the dimensions');
+});
+
+QUnit.test('writes only the full range flag to the video metadata tag when no colour description is signalled', function(assert) {
+  var metadata = flvMetaDataForSps([
+    0x42, 0xc0, 0x1e, 0xf4,
+    0x0a, 0x0f, 0xd8, 0x83,
+    0x68
+  ]);
+
+  assert.deepEqual(metadata, {
+    videocodecid: 7,
+    width: 320,
+    height: 240,
+    videoFullRangeFlag: 1
+  }, 'wrote the full range flag without the colour description');
+});
+
+QUnit.test('writes no colour information to the video metadata tag when none is signalled', function(assert) {
+  var metadata = flvMetaDataForSps([
+    0x42, 0xc0, 0x1e, 0xf4,
+    0x0a, 0x0f, 0xd8, 0x09
+  ]);
+
+  assert.deepEqual(metadata, {
+    videocodecid: 7,
+    width: 320,
+    height: 240
+  }, 'wrote only the dimensions');
 });
